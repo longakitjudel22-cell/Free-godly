@@ -18,16 +18,30 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <title>Terminal Visual — By Angelo Pia</title>
   <style>
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
-      padding: 24px;
+      padding: 0;
+      min-height: 100%;
       background: #050505;
       color: #00ff41;
       font-family: "Courier New", Courier, monospace;
+      overflow-x: hidden;
+    }
+    #matrixCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      opacity: 0.28;
+      pointer-events: none;
     }
     .wrap {
+      position: relative;
+      z-index: 1;
       max-width: 820px;
       margin: 0 auto;
+      padding: 24px;
     }
     .top-bar {
       display: flex;
@@ -36,13 +50,15 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       padding-bottom: 10px;
       margin-bottom: 18px;
       font-size: 14px;
+      background: rgba(5, 5, 5, 0.75);
+      padding: 10px 12px;
     }
     .terminal {
-      background: rgba(0, 255, 65, 0.05);
+      background: rgba(5, 12, 7, 0.86);
       border: 1px solid #00ff41;
       padding: 16px;
       min-height: 240px;
-      box-shadow: 0 0 16px rgba(0, 255, 65, 0.18);
+      box-shadow: 0 0 18px rgba(0, 255, 65, 0.22);
     }
     .line {
       margin: 7px 0;
@@ -64,8 +80,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       display: none;
       margin-top: 22px;
       border: 2px solid #00ff41;
-      background: rgba(0, 255, 65, 0.08);
+      background: rgba(8, 20, 11, 0.9);
       padding: 18px;
+      box-shadow: 0 0 20px rgba(0, 255, 65, 0.2);
     }
     .card h1 {
       margin: 0 0 8px;
@@ -81,7 +98,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     .meta-box {
       border: 1px solid rgba(0, 255, 65, 0.45);
       padding: 10px;
-      background: #090d0a;
+      background: rgba(9, 13, 10, 0.92);
     }
     .meta-label {
       font-size: 11px;
@@ -101,6 +118,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   </style>
 </head>
 <body>
+  <canvas id="matrixCanvas"></canvas>
+
   <div class="wrap">
     <div class="top-bar">
       <span>ANGELO_PIA://VISUAL_CONSOLE</span>
@@ -133,6 +152,46 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
 
   <script>
+    // Matrix green-rain canvas background
+    const canvas = document.getElementById("matrixCanvas");
+    const ctx = canvas.getContext("2d");
+    const glyphs = "0123456789ABCDEF@#$%&*";
+    const fontSize = 15;
+    let columns = 0;
+    let drops = [];
+
+    function resizeMatrix() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      columns = Math.floor(canvas.width / fontSize);
+      drops = Array.from({ length: columns }, () => Math.random() * -50);
+    }
+
+    function drawMatrix() {
+      ctx.fillStyle = "rgba(5, 5, 5, 0.08)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#00ff41";
+      ctx.font = `${fontSize}px "Courier New", monospace`;
+
+      for (let i = 0; i < drops.length; i++) {
+        const ch = glyphs[Math.floor(Math.random() * glyphs.length)];
+        const x = i * fontSize;
+        const y = drops[i] * fontSize;
+        ctx.fillText(ch, x, y);
+
+        if (y > canvas.height && Math.random() > 0.975) {
+          drops[i] = 0;
+        }
+        drops[i] += 0.9;
+      }
+      requestAnimationFrame(drawMatrix);
+    }
+
+    window.addEventListener("resize", resizeMatrix);
+    resizeMatrix();
+    drawMatrix();
+
+    // Terminal typing sequence
     const terminal = document.getElementById("terminal");
     const cursor = document.getElementById("cursor");
     const resultCard = document.getElementById("resultCard");
