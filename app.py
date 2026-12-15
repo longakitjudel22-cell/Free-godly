@@ -1,3 +1,4 @@
+import ipaddress
 import os
 from flask import Flask, jsonify, render_template_string, request
 import requests
@@ -5,7 +6,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
 
-# Trust 1 reverse-proxy hop (e.g., Render) so request.remote_addr reflects visitor IP
+# Trust 1 reverse-proxy hop (Render)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
 IPINFO_TOKEN = os.getenv("IPINFO_TOKEN", "").strip()
@@ -122,7 +123,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   <div class="wrap">
     <div class="top-bar">
       <span>ANGELO_PIA://VISUAL_CONSOLE</span>
-      <span>MODE: DEMO / IPINFO LITE</span>
+      <span>MODE: LIVE / IPINFO LITE</span>
     </div>
 
     <div class="terminal" id="terminal">
@@ -131,7 +132,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
     <div class="card" id="resultCard">
       <h1>NETWORK SNAPSHOT — BY ANGELO PIA</h1>
-      <div>Simulated terminal sequence using HTTP connection & IPinfo Lite metadata:</div>
+      <div>Live HTTP connection & IPinfo Lite metadata:</div>
       <div class="meta-grid">
         <div class="meta-box">
           <div class="meta-label">IP Address</div>
@@ -212,7 +213,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
     async function runSequence() {
       await appendLine("[*] Booting visual console...");
-      await appendLine("[*] Reading HTTP connection & routing metadata...");
+      await appendLine("[*] Inspecting X-Forwarded-For & connection headers...");
 
       let info = null;
       try {
@@ -229,9 +230,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         };
       }
 
-      await appendLine(`[*] Resolved endpoint IP: ${info.ip}`);
+      await appendLine(`[*] Resolved client IP: ${info.ip}`);
       await appendLine("[*] Querying IPinfo Lite ASN & country lookup...");
-      await appendLine("[+] Visual sequence finished.");
+      await appendLine("[+] Sequence finished.");
 
       document.getElementById("ipVal").textContent = info.ip;
       document.getElementById("countryVal").textContent = info.country_code
@@ -249,11 +250,32 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 """
 
 
-def is_public_ip(ip_str: str) -> bool:
-    if not ip_str:
-        return False
-    private_prefixes = ("127.", "10.", "192.168.", "::1", "fc", "fd", "fe80:")
-    return not ip_str.lower().startswith(private_prefixes)
+def extract_real_ip(req) -> tuple[str, str]:
+    """
+    Returns (ip_address, source_header) using the first valid global IP
+    from forwarding headers so proxy/load-balancer hops are skipped.
+    """
+    header_candidates = [
+        ("CF-Connecting-IP", req.headers.get("CF-Connecting-IP")),
+        ("True-Client-IP", req.headers.get("True-Client-IP")),
+        ("X-Real-IP", req.headers.get("X-Real-IP")),
+        ("X-Forwarded-For", req.headers.get("X-Forwarded-For")),
+    ]
+
+    for header_name, raw_val in header_candidates:
+        if not raw_val:
+            continue
+        for part in raw_val.split(","):
+            candidate = part.strip()
+            try:
+                addr = ipaddress.ip_address(candidate)
+                if addr.is_global:
+                    return str(addr), header_name
+            except ValueError:
+                continue
+
+    fallback_ip = (req.remote_addr or "127.0.0.1").strip()
+    return fallback_ip, "remote_addr"
 
 
 @app.route("/")
@@ -263,26 +285,37 @@ def home():
 
 @app.route("/api/network-info")
 def network_info():
-    visitor_ip = (request.remote_addr or "").strip()
+    visitor_ip, ip_source = extract_real_ip(request)
+    raw_xff = (request.headers.get("X-Forwarded-For") or "").strip()
 
-    if not is_public_ip(visitor_ip):
+    try:
+        parsed_ip = ipaddress.ip_address(visitor_ip)
+        is_public = parsed_ip.is_global
+    except ValueError:
+        is_public = False
+
+    if not is_public:
         return jsonify({
-            "ip": visitor_ip or "127.0.0.1",
+            "ip": visitor_ip,
+            "source": ip_source,
+            "x_forwarded_for": raw_xff,
             "country": "Local / Private Network",
             "country_code": "LOCAL",
             "asn": "N/A",
             "as_name": "Localhost / LAN",
-            "note": "Private/local address detected; public IPinfo lookup runs on public traffic."
+            "note": f"Non-public IP ({visitor_ip}) from {ip_source}. X-Forwarded-For: '{raw_xff or 'none'}'"
         })
 
     if not IPINFO_TOKEN:
         return jsonify({
             "ip": visitor_ip,
+            "source": ip_source,
+            "x_forwarded_for": raw_xff,
             "country": "Unknown",
             "country_code": "N/A",
             "asn": "N/A",
             "as_name": "IPINFO_TOKEN not set",
-            "note": "Add IPINFO_TOKEN in Render Environment Variables to enable lookups."
+            "note": "Set IPINFO_TOKEN in Render Environment Variables to fetch country & ASN."
         }), 200
 
     try:
@@ -295,20 +328,24 @@ def network_info():
         data = resp.json()
         return jsonify({
             "ip": data.get("ip", visitor_ip),
+            "source": ip_source,
+            "x_forwarded_for": raw_xff,
             "country": data.get("country", "Unknown"),
             "country_code": data.get("country_code", ""),
             "asn": data.get("asn", "N/A"),
             "as_name": data.get("as_name", "Unknown ISP/ASN"),
-            "note": "Country and ASN metadata from IPinfo Lite (simulated visual sequence)."
+            "note": f"Detected via {ip_source} (X-Forwarded-For: {raw_xff or 'none'})."
         })
     except requests.RequestException as exc:
         return jsonify({
             "ip": visitor_ip,
+            "source": ip_source,
+            "x_forwarded_for": raw_xff,
             "country": "Unavailable",
             "country_code": "ERR",
             "asn": "N/A",
             "as_name": "Lookup failed",
-            "note": f"IPinfo request error: {exc}"
+            "note": f"IPinfo error: {exc}"
         }), 200
 
 
