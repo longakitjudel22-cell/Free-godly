@@ -47,7 +47,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       display: flex;
       justify-content: space-between;
       border-bottom: 1px solid #00ff41;
-      padding-bottom: 10px;
       margin-bottom: 18px;
       font-size: 14px;
       background: rgba(5, 5, 5, 0.75);
@@ -152,7 +151,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
 
   <script>
-    // Matrix green-rain canvas background
     const canvas = document.getElementById("matrixCanvas");
     const ctx = canvas.getContext("2d");
     const glyphs = "0123456789ABCDEF@#$%&*";
@@ -191,7 +189,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     resizeMatrix();
     drawMatrix();
 
-    // Terminal typing sequence
     const terminal = document.getElementById("terminal");
     const cursor = document.getElementById("cursor");
     const resultCard = document.getElementById("resultCard");
